@@ -1,14 +1,23 @@
 {
   "name": "verifier",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "bin": {
     "verifier-run": "./dist/run.js",
-    "verifier-scheduler": "./dist/scheduler.js"
+    "verifier-scheduler": "./dist/scheduler.js",
+    "heartbeat-check.sh": "./heartbeat-check.sh"
   },
+  "files": [
+    "dist/",
+    "heartbeat-check.sh",
+    "README.md"
+  ],
   "scripts": {
     "deploy-skill": "cp -r skills/using-verifier ~/Projects/ai-stuff/skills/coding/using-verifier",
     "build": "tsc",
+    "prepare": "npm run build",
+    "install:global": "npm run build && npm install -g .",
     "schedule": "tsx src/scheduler.ts",
     "run": "tsx src/run.ts"
   },

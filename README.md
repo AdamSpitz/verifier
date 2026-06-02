@@ -111,6 +111,11 @@ From this repo during development:
     node dist/run.js --workspace /path/to/verification-workspace root
     node dist/run.js /path/to/verification-workspace <checkId>   # positional shorthand
 
+Build/install the harness on your PATH from this repo:
+
+    npm run build
+    npm run install:global
+
 Installed on PATH:
 
     verifier-scheduler --workspace /path/to/verification-workspace
