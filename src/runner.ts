@@ -4,13 +4,19 @@
 // crashes, or prints garbage becomes a clean `error` Result — it cannot hide.
 
 import { spawn } from "node:child_process";
-import { getChecksDir, getResultsDir, getStateDir, getWorkspaceDir } from "./config.js";
+import { promises as fs } from "node:fs";
+import path from "node:path";
+import { getArtifactsDir, getChecksDir, getResultsDir, getStateDir, getWorkspaceDir } from "./config.js";
 import { resolveInputs } from "./inputs.js";
 import type { Definition, Result } from "./types.js";
 
-export async function runCheck(def: Definition): Promise<Result> {
+export async function runCheck(def: Definition, runId: string): Promise<Result> {
   const started = Date.now();
   const [cmd, ...args] = def.command;
+
+  const artifactsRoot = getArtifactsDir();
+  const artifactsDir = path.join(artifactsRoot, def.id, runId);
+  await fs.mkdir(artifactsDir, { recursive: true });
 
   // Resolve declared inputs (read child results, files, etc.) BEFORE spawning,
   // so the check receives its inputs as data and needs no harness imports.
@@ -27,8 +33,11 @@ export async function runCheck(def: Definition): Promise<Result> {
         VERIFIER_WORKSPACE: getWorkspaceDir(),
         VERIFIER_CHECKS: getChecksDir(),
         VERIFIER_RESULTS: getResultsDir(),
+        VERIFIER_ARTIFACTS: artifactsRoot,
+        VERIFIER_ARTIFACTS_DIR: artifactsDir,
         VERIFIER_STATE: getStateDir(),
         VERIFIER_CHECK_ID: def.id,
+        VERIFIER_RUN_ID: runId,
         VERIFIER_INPUTS: JSON.stringify(inputs),
       },
       stdio: ["ignore", "pipe", "pipe"],
@@ -42,7 +51,7 @@ export async function runCheck(def: Definition): Promise<Result> {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      resolve({ ...r, durationMs: Date.now() - started });
+      resolve({ ...r, runId, durationMs: Date.now() - started });
     };
 
     // Hard ceiling. A confused LLM check can't burn the wallet forever.

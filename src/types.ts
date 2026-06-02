@@ -19,6 +19,17 @@ export type Status = "pass" | "fail" | "uncertain" | "error";
 /** What a check prints to stdout. Exactly one of these, then exit 0.
  *  If a check exits non-zero, times out, or prints non-JSON, the harness
  *  manufactures an `error` Result on its behalf — a check can't hide by crashing. */
+export interface Artifact {
+  /** Stable label for humans and supervisors, e.g. "screenshot" or "trace". */
+  name: string;
+  /** Workspace-relative path to the file, normally artifacts/<checkId>/<runId>/<file>. */
+  path: string;
+  /** Optional media type for viewers or downstream tooling. */
+  mimeType?: string;
+  /** Optional human explanation of what this file shows. */
+  description?: string;
+}
+
 export interface Result {
   status: Status;
   /** One-line human-readable summary. Required — even a pass should say what it checked. */
@@ -26,6 +37,11 @@ export interface Result {
   /** Optional structured findings: anything the check wants to record or that a
    *  supervisor will read. Free-form on purpose. */
   findings?: unknown;
+  /** Optional bulky/debuggable evidence files produced by this run. Checks should
+   *  write them inside VERIFIER_ARTIFACTS_DIR and report workspace-relative paths. */
+  artifacts?: Artifact[];
+  /** Filled in by the harness: unique per-check run id, also the artifacts subdir. */
+  runId?: string;
   /** The run's own opinion about when it should next auto-run. The harness
    *  computes the absolute time as runFinished + inMinutes, so a manual run
    *  between now and then naturally pushes the deadline back to "inMinutes from

@@ -23,7 +23,7 @@ The hierarchy — which manager summarizes which workers — *emerges* from the 
 Print one JSON object then exit. The four statuses are distinguished by **who needs to act**:
 
 ```json
-{ "status": "pass" | "fail" | "uncertain" | "error", "summary": "one line", "nextRun": undefined | { "inMinutes": numberOfMinutes }, "findings": <anything> }
+{ "status": "pass" | "fail" | "uncertain" | "error", "summary": "one line", "nextRun": undefined | { "inMinutes": numberOfMinutes }, "findings": <anything>, "artifacts": [<artifact>] }
 ```
 
 | status | meaning | what the harness does |
@@ -33,12 +33,52 @@ Print one JSON object then exit. The four statuses are distinguished by **who ne
 | `uncertain` | ran fine, judgment is genuinely ambiguous; wants a smarter/wider look | queued (quiet) |
 | `error` | the **check itself** couldn't run — a blind spot | queued, **escalates to alert if it persists** |
 
-A check may add an optional **`nextRun`** to say when it wants to run again (see Triggers & self-scheduling).
+A check may add optional **`artifacts`** for bulky per-run files (see Artifacts) and optional **`nextRun`** to say when it wants to run again (see Triggers & self-scheduling).
 
 Get these right when writing a check:
 - A breach of the system is **`fail`**. The check being unable to determine the answer (RPC down, LLM returned garbage, missing data) is **`error`**, never `pass`. Never paper over uncertainty as `pass`.
 - If your check **exits non-zero, times out, or prints non-JSON, the harness manufactures an `error` for you.** A check cannot hide by crashing — `process.exit(1)` on an unexpected throw is fine.
 - Log to **stderr**, never stdout — stdout is reserved for the single Result JSON.
+
+## Artifacts — per-run files for bulky evidence
+
+Use artifacts for files that are useful to inspect but too bulky or awkward for
+`findings`: screenshots, traces, raw logs, LLM transcripts, downloaded payloads,
+diffs, etc. The harness creates a unique directory for every run before spawning
+the check:
+
+```text
+VERIFIER_RUN_ID=2026-06-02T12-34-56.789Z-a8f3c91b
+VERIFIER_ARTIFACTS_DIR=/path/to/workspace/artifacts/<checkId>/<runId>
+```
+
+Write files only inside `VERIFIER_ARTIFACTS_DIR`, then list them in the Result
+using workspace-relative paths:
+
+```json
+{
+  "status": "fail",
+  "summary": "Checkout flow returned 500.",
+  "artifacts": [
+    {
+      "name": "screenshot",
+      "path": "artifacts/web.checkout/2026-06-02T12-34-56.789Z-a8f3c91b/screenshot.png",
+      "mimeType": "image/png",
+      "description": "Browser state after submitting checkout"
+    },
+    {
+      "name": "network-log",
+      "path": "artifacts/web.checkout/2026-06-02T12-34-56.789Z-a8f3c91b/network.json",
+      "mimeType": "application/json"
+    }
+  ]
+}
+```
+
+Artifact fields: `name` and `path` are required by convention; `mimeType` and
+`description` are optional. Each run gets its own directory, so there are no
+filename conflicts or overwrites between runs. When retention deletes a result,
+it should delete the matching `artifacts/<checkId>/<runId>/` directory too.
 
 ## A check is two files
 
@@ -229,7 +269,8 @@ The heartbeat dead-man's-switch is intentionally outside the scheduler. Put the 
 ```
 
 Workspace can also come from `VERIFIER_WORKSPACE`; individual dirs override with
-`VERIFIER_CHECKS` / `VERIFIER_RESULTS` / `VERIFIER_STATE` / `VERIFIER_HEARTBEAT`.
+`VERIFIER_CHECKS` / `VERIFIER_RESULTS` / `VERIFIER_ARTIFACTS` /
+`VERIFIER_STATE` / `VERIFIER_HEARTBEAT`.
 
 ## Workspace layout
 
@@ -238,15 +279,17 @@ checks/    YOUR checks (grows forever): *.mjs logic + *.def.json definitions
            supervisor.mjs    (one reusable generic supervisor; optional)
            prune.mjs         (retention enforcement — itself a check)
            meta/liveness.mjs (the silent/overdue watchdog — itself a check)
-results/   results/<checkId>/<ISO-timestamp>.json   (rolling, pruned, newest-first)
-state/     state/<checkId>.json + heartbeat         (mutable run state)
+results/   results/<checkId>/<runId>.json   (rolling, pruned, newest-first)
+artifacts/ artifacts/<checkId>/<runId>/...  (bulky files referenced by results)
+state/     state/<checkId>.json + heartbeat (mutable run state)
 ```
 
 ## Env vars available inside a check
 
 Set by the harness when spawning (so checks need no arg-parsing):
-`VERIFIER_WORKSPACE`, `VERIFIER_CHECKS`, `VERIFIER_RESULTS`, `VERIFIER_STATE`,
-`VERIFIER_CHECK_ID`, and **`VERIFIER_INPUTS`** (the resolved inputs as JSON).
+`VERIFIER_WORKSPACE`, `VERIFIER_CHECKS`, `VERIFIER_RESULTS`, `VERIFIER_ARTIFACTS`,
+`VERIFIER_ARTIFACTS_DIR`, `VERIFIER_STATE`, `VERIFIER_CHECK_ID`, `VERIFIER_RUN_ID`,
+and **`VERIFIER_INPUTS`** (the resolved inputs as JSON).
 
 ## Writing trustworthy LLM-judgment checks
 

@@ -12,7 +12,7 @@ import { checkInputIds } from "./inputs.js";
 import { runCheck } from "./runner.js";
 import { route, dispatch } from "./router.js";
 import {
-  writeResult, writeState, readState, listResultFiles, readResult,
+  newRunId, writeResult, writeState, readState, listResultFiles, readResult,
 } from "./store.js";
 import type { Definition, Result, RunState } from "./types.js";
 import { promises as fs } from "node:fs";
@@ -87,8 +87,10 @@ async function newestInputTimestamp(def: Definition): Promise<string | null> {
 
 async function runOne(def: Definition): Promise<void> {
   const startedIso = new Date().toISOString();
-  const result = await runCheck(def);
+  const runId = newRunId(new Date(startedIso));
+  const result = await runCheck(def, runId);
   result.timestamp = result.timestamp ?? new Date().toISOString();
+  result.runId = runId;
 
   await writeResult(def.id, result);
 

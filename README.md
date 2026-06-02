@@ -38,7 +38,8 @@ Layout:
       supervisor.mjs  one generic supervisor (folds inputs by a rule); reuse it,
                       or write a bespoke supervisor script when you need richer judgment
       prune.mjs       retention enforcement — itself a check
-    results/        results/<checkId>/<ISO-timestamp>.json   (rolling, pruned)
+    results/        results/<checkId>/<runId>.json            (rolling, pruned)
+    artifacts/      artifacts/<checkId>/<runId>/...            (bulky per-run evidence)
     state/          state/<checkId>.json + heartbeat          (mutable)
 
 Checks are **independent programs** that live in YOUR project, not in this repo.
@@ -60,6 +61,33 @@ A check prints exactly one JSON object then exits 0:
 - **error** — the *check* couldn't run. A blind spot. Queued; escalates if it persists.
 
 Exit non-zero, time out, or print garbage → the harness records `error` for you. A check cannot hide by crashing.
+
+A check may also include optional `artifacts` (files produced by this run) and `nextRun` telling the harness when it wants to run again (see Artifacts and Scheduling).
+
+## Artifacts — per-run files for bulky evidence
+
+For screenshots, logs, traces, transcripts, payloads, and other bulky/debuggable
+files, write into the per-run directory supplied by the harness:
+
+    VERIFIER_ARTIFACTS_DIR=/workspace/artifacts/<checkId>/<runId>
+    VERIFIER_RUN_ID=<sortable timestamp + random suffix>
+
+Then reference those files from the Result with workspace-relative paths:
+
+    {
+      "status": "fail",
+      "summary": "Checkout flow returned 500.",
+      "artifacts": [{
+        "name": "screenshot",
+        "path": "artifacts/web.checkout/2026-06-02T12-34-56.789Z-a8f3/screenshot.png",
+        "mimeType": "image/png",
+        "description": "Browser state after submitting checkout"
+      }]
+    }
+
+Each run gets a unique directory, so checks never need to coordinate filenames or
+worry about overwriting another run. Retention should remove the artifact
+directory when it removes the corresponding result.
 
 A check may also include an optional `nextRun` telling the harness when it wants to run again (see Scheduling).
 
@@ -125,8 +153,8 @@ Installed on PATH:
 The workspace can also be supplied with `VERIFIER_WORKSPACE`. The harness then
 uses `$VERIFIER_WORKSPACE/checks`, `$VERIFIER_WORKSPACE/results`, and
 `$VERIFIER_WORKSPACE/state` by default. You can still override individual paths
-with `VERIFIER_CHECKS`, `VERIFIER_RESULTS`, `VERIFIER_STATE`, or
-`VERIFIER_HEARTBEAT`.
+with `VERIFIER_CHECKS`, `VERIFIER_RESULTS`, `VERIFIER_ARTIFACTS`,
+`VERIFIER_STATE`, or `VERIFIER_HEARTBEAT`.
 
 ## Three things to deliberately NOT build
 

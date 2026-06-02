@@ -3,8 +3,8 @@
 // prints a Result.
 //
 // Self-contained: it introspects the harness's storage purely through the
-// documented env vars (VERIFIER_CHECKS, VERIFIER_RESULTS) and the filesystem —
-// no imports from the verifier repo.
+// documented env vars (VERIFIER_CHECKS, VERIFIER_RESULTS, VERIFIER_ARTIFACTS)
+// and the filesystem — no imports from the verifier repo.
 //
 // Rule: keep the newest `keep` results, PLUS the newest non-pass (so a transient
 // fail/error isn't erased before you've seen it), PLUS drop anything older than
@@ -15,6 +15,7 @@ import path from "node:path";
 
 const CHECKS = process.env.VERIFIER_CHECKS ?? "checks";
 const RESULTS = process.env.VERIFIER_RESULTS ?? "results";
+const ARTIFACTS = process.env.VERIFIER_ARTIFACTS ?? "artifacts";
 
 async function findDefs(dir) {
   const out = [];
@@ -61,7 +62,11 @@ async function main() {
       } else {
         continue; // no keepDays => only `keep`+sticky-non-pass survive; rest go
       }
+      const r = JSON.parse(await readFile(f, "utf8"));
       await rm(f, { force: true });
+      if (r.checkId && r.runId) {
+        await rm(path.join(ARTIFACTS, r.checkId, r.runId), { recursive: true, force: true });
+      }
       deleted++;
     }
   }

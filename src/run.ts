@@ -7,7 +7,7 @@ import { consumeWorkspaceFlag, setWorkspaceDir } from "./config.js";
 import { loadDefinitions } from "./loader.js";
 import { runCheck } from "./runner.js";
 import { route, dispatch } from "./router.js";
-import { writeResult, writeState } from "./store.js";
+import { newRunId, writeResult, writeState } from "./store.js";
 
 async function main() {
   let args: string[] = [];
@@ -35,8 +35,10 @@ async function main() {
   }
 
   const startedIso = new Date().toISOString();
-  const result = await runCheck(def);
+  const runId = newRunId(new Date(startedIso));
+  const result = await runCheck(def, runId);
   result.timestamp = new Date().toISOString();
+  result.runId = runId;
 
   await writeResult(def.id, result);
   await writeState(def.id, { lastRunStarted: startedIso, lastStatus: result.status });

@@ -3,8 +3,9 @@
 // The harness code can live anywhere (installed in PATH, checked out in its own
 // repo, etc.). The workspace is the project-specific directory that contains:
 //   checks/   definitions and check scripts
-//   results/  append-only result history
-//   state/    mutable run state + heartbeat
+//   results/   append-only result history
+//   artifacts/ bulky per-run files referenced by results
+//   state/     mutable run state + heartbeat
 
 import path from "node:path";
 
@@ -35,6 +36,12 @@ export function getResultsDir(): string {
   return process.env.VERIFIER_RESULTS
     ? path.resolve(process.env.VERIFIER_RESULTS)
     : workspacePath("results");
+}
+
+export function getArtifactsDir(): string {
+  return process.env.VERIFIER_ARTIFACTS
+    ? path.resolve(process.env.VERIFIER_ARTIFACTS)
+    : workspacePath("artifacts");
 }
 
 export function getStateDir(): string {

@@ -1,21 +1,27 @@
 // store.ts — all file I/O. Directory-as-index: no mutable index file to corrupt.
 //
 // Layout:
-//   results/<checkId>/<ISO-timestamp>.json   one self-contained Result each
-//   state/<checkId>.json                      one RunState each (mutable)
+//   results/<checkId>/<runId>.json      one self-contained Result each
+//   artifacts/<checkId>/<runId>/...     bulky files referenced by that Result
+//   state/<checkId>.json                one RunState each (mutable)
 //
 // Results are append-by-default; the pruner trims them per retention policy.
 // State files are tiny and rewritten atomically (write temp, rename).
 
+import { randomBytes } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { getResultsDir, getStateDir } from "./config.js";
+import { getArtifactsDir, getResultsDir, getStateDir } from "./config.js";
 import type { Result, RunState } from "./types.js";
 
 /** ISO timestamps contain ':' which is illegal in some filenames; swap for '-'.
  *  Still lexically sortable, still human-readable. */
-function tsToFilename(iso: string): string {
-  return iso.replace(/:/g, "-") + ".json";
+function tsToRunId(iso: string): string {
+  return iso.replace(/:/g, "-");
+}
+
+export function newRunId(date = new Date()): string {
+  return `${tsToRunId(date.toISOString())}-${randomBytes(4).toString("hex")}`;
 }
 
 async function ensureDir(dir: string): Promise<void> {
@@ -34,9 +40,10 @@ export async function writeResult(checkId: string, result: Result): Promise<void
   const dir = path.join(getResultsDir(), checkId);
   await ensureDir(dir);
   const ts = result.timestamp ?? new Date().toISOString();
-  const file = path.join(dir, tsToFilename(ts));
+  const runId = result.runId ?? newRunId(new Date(ts));
+  const file = path.join(dir, runId + ".json");
   // Self-contained: every field needed to interpret this result is inside it.
-  await writeAtomic(file, JSON.stringify({ ...result, checkId, timestamp: ts }, null, 2));
+  await writeAtomic(file, JSON.stringify({ ...result, checkId, runId, timestamp: ts }, null, 2));
 }
 
 /** List a check's result files, newest first. The directory IS the index. */
@@ -66,7 +73,11 @@ export async function latestResult(checkId: string): Promise<Result | null> {
 }
 
 export async function deleteResult(file: string): Promise<void> {
+  const result = await readResult(file).catch(() => null);
   await fs.rm(file, { force: true });
+  if (result?.checkId && result.runId) {
+    await fs.rm(path.join(getArtifactsDir(), result.checkId, result.runId), { recursive: true, force: true });
+  }
 }
 
 export async function readState(checkId: string): Promise<RunState> {
