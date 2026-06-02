@@ -5,11 +5,12 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { getChecksDir } from "./config.js";
+import { checkInputIds } from "./inputs.js";
 import type { Definition } from "./types.js";
 
 /** Recursively collect *.def.json files. Subdirectories are purely for your
- *  own organisation (checks/money/, checks/docs/) — the tree that matters is
- *  the `parent` links, not the folder layout. */
+ *  own organisation (checks/money/, checks/docs/) — the structure that matters is
+ *  the `inputs` graph, not the folder layout. */
 async function findDefFiles(dir: string): Promise<string[]> {
   const out: string[] = [];
   const entries = await fs.readdir(dir, { withFileTypes: true });
@@ -37,24 +38,20 @@ export async function loadDefinitions(): Promise<Map<string, Definition>> {
  *  runtime surprise three weeks later. */
 function validate(defs: Map<string, Definition>): void {
   for (const def of defs.values()) {
-    if (def.parent && !defs.has(def.parent))
-      throw new Error(`Check "${def.id}" names missing parent "${def.parent}"`);
-    if (def.children) {
-      for (const c of def.children)
-        if (!defs.has(c)) throw new Error(`Supervisor "${def.id}" names missing child "${c}"`);
-      if (!def.rollup) throw new Error(`Supervisor "${def.id}" has children but no rollup rule`);
-    }
     if (def.id.includes("/") || def.id.includes(".."))
       throw new Error(`Check id "${def.id}" must not contain path separators`);
+    for (const id of checkInputIds(def))
+      if (!defs.has(id)) throw new Error(`Check "${def.id}" reads missing check input "${id}"`);
   }
-  // Cheap cycle check: walk parents to root, bail if we loop.
-  for (const def of defs.values()) {
-    const seen = new Set<string>();
-    let cur: string | null = def.id;
-    while (cur) {
-      if (seen.has(cur)) throw new Error(`Cycle in parent chain at "${def.id}"`);
-      seen.add(cur);
-      cur = defs.get(cur)!.parent;
-    }
-  }
+  // Cycle check over the input DAG (A reads B reads A would never settle).
+  for (const def of defs.values()) detectCycle(def.id, defs, new Set());
+}
+
+function detectCycle(id: string, defs: Map<string, Definition>, stack: Set<string>): void {
+  if (stack.has(id)) throw new Error(`Cycle in input graph at "${id}"`);
+  const def = defs.get(id);
+  if (!def) return;
+  stack.add(id);
+  for (const child of checkInputIds(def)) detectCycle(child, defs, stack);
+  stack.delete(id);
 }

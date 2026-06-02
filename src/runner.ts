@@ -5,17 +5,22 @@
 
 import { spawn } from "node:child_process";
 import { getChecksDir, getResultsDir, getStateDir, getWorkspaceDir } from "./config.js";
+import { resolveInputs } from "./inputs.js";
 import type { Definition, Result } from "./types.js";
 
 export async function runCheck(def: Definition): Promise<Result> {
   const started = Date.now();
   const [cmd, ...args] = def.command;
 
+  // Resolve declared inputs (read child results, files, etc.) BEFORE spawning,
+  // so the check receives its inputs as data and needs no harness imports.
+  const inputs = await resolveInputs(def);
+
   return await new Promise<Result>((resolve) => {
     const child = spawn(cmd, args, {
       // Run check commands from the project-specific workspace so definitions can
       // use simple relative paths like ["tsx", "checks/foo.ts"]. Pass identity +
-      // resolved directories via env so checks need no arg-parsing.
+      // resolved directories + resolved inputs via env so checks need no arg-parsing.
       cwd: getWorkspaceDir(),
       env: {
         ...process.env,
@@ -24,7 +29,7 @@ export async function runCheck(def: Definition): Promise<Result> {
         VERIFIER_RESULTS: getResultsDir(),
         VERIFIER_STATE: getStateDir(),
         VERIFIER_CHECK_ID: def.id,
-        VERIFIER_CHILD_IDS: (def.children ?? []).join(","),
+        VERIFIER_INPUTS: JSON.stringify(inputs),
       },
       stdio: ["ignore", "pipe", "pipe"],
     });

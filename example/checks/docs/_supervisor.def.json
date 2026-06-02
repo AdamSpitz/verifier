@@ -1,11 +1,12 @@
 {
   "id": "docs",
   "description": "Documentation & copy quality (LLM judgment).",
-  "trigger": { "type": "onChildChange", "debounceMinutes": 30 },
+  "trigger": { "type": "onInputChange", "debounceMinutes": 30 },
   "retention": { "keep": 3 },
-  "command": ["tsx", "checks/supervisor.ts"],
-  "parent": "root",
-  "children": ["docs.copy-makes-sense"],
-  "rollup": { "type": "fractionUncertain", "threshold": 0.3 },
+  "command": ["node", "checks/supervisor.mjs"],
+  "inputs": [
+    { "kind": "check", "id": "docs.copy-makes-sense" },
+    { "kind": "params", "data": { "rollup": { "type": "fractionUncertain", "threshold": 0.3 } } }
+  ],
   "timeoutMs": 60000
 }

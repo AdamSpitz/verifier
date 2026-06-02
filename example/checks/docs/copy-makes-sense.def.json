@@ -3,7 +3,6 @@
   "description": "User-facing copy reads clearly and is not misleading.",
   "trigger": { "type": "cron", "everyMinutes": 1440 },
   "retention": { "keep": 1, "keepDays": 14 },
-  "command": ["tsx", "checks/docs/copy-makes-sense.ts"],
-  "parent": "docs",
+  "command": ["node", "checks/docs/copy-makes-sense.mjs"],
   "timeoutMs": 120000
 }

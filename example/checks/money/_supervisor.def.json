@@ -1,11 +1,12 @@
 {
   "id": "money",
   "description": "Money & accounting invariants across all dapps.",
-  "trigger": { "type": "onChildChange", "debounceMinutes": 5 },
+  "trigger": { "type": "onInputChange", "debounceMinutes": 5 },
   "retention": { "keep": 3, "keepDays": 14 },
-  "command": ["tsx", "checks/supervisor.ts"],
-  "parent": "root",
-  "children": ["money.supply-conservation"],
-  "rollup": { "type": "anyFail" },
+  "command": ["node", "checks/supervisor.mjs"],
+  "inputs": [
+    { "kind": "check", "id": "money.supply-conservation" },
+    { "kind": "params", "data": { "rollup": { "type": "anyFail" } } }
+  ],
   "timeoutMs": 60000
 }

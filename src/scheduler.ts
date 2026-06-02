@@ -8,6 +8,7 @@
 
 import { consumeWorkspaceFlag, getHeartbeatPath, getStateDir, setWorkspaceDir } from "./config.js";
 import { loadDefinitions } from "./loader.js";
+import { checkInputIds } from "./inputs.js";
 import { runCheck } from "./runner.js";
 import { route, dispatch } from "./router.js";
 import {
@@ -27,24 +28,24 @@ async function isDue(def: Definition, state: RunState, now: number): Promise<boo
       const elapsed = now - new Date(state.lastRunStarted).getTime();
       return elapsed >= def.trigger.everyMinutes * 60_000;
     }
-    case "onChildChange": {
-      // Due if any child has a result newer than what we last folded in,
+    case "onInputChange": {
+      // Due if any `check` input has a result newer than what we last folded in,
       // and we're past the debounce since our own last run.
       if (state.lastRunStarted) {
         const since = now - new Date(state.lastRunStarted).getTime();
         if (since < def.trigger.debounceMinutes * 60_000) return false;
       }
-      const newest = await newestChildTimestamp(def);
+      const newest = await newestInputTimestamp(def);
       if (!newest) return false;
-      return !state.lastChildSeen || newest > state.lastChildSeen;
+      return !state.lastInputSeen || newest > state.lastInputSeen;
     }
   }
 }
 
-async function newestChildTimestamp(def: Definition): Promise<string | null> {
+async function newestInputTimestamp(def: Definition): Promise<string | null> {
   let newest: string | null = null;
-  for (const childId of def.children ?? []) {
-    const files = await listResultFiles(childId); // newest first
+  for (const inputId of checkInputIds(def)) {
+    const files = await listResultFiles(inputId); // newest first
     if (files.length) {
       const r = await readResult(files[0]);
       if (r.timestamp && (!newest || r.timestamp > newest)) newest = r.timestamp;
@@ -61,8 +62,8 @@ async function runOne(def: Definition): Promise<void> {
   await writeResult(def.id, result);
 
   const newState: RunState = { lastRunStarted: startedIso, lastStatus: result.status };
-  if (def.trigger.type === "onChildChange") {
-    newState.lastChildSeen = (await newestChildTimestamp(def)) ?? undefined;
+  if (def.trigger.type === "onInputChange") {
+    newState.lastInputSeen = (await newestInputTimestamp(def)) ?? undefined;
   }
   await writeState(def.id, newState);
 
@@ -73,9 +74,9 @@ async function runOne(def: Definition): Promise<void> {
 export async function tick(): Promise<void> {
   const defs = await loadDefinitions();
   const now = Date.now();
-  // Run leaves before supervisors within a tick so a supervisor folds in fresh
-  // child results: sort by depth (more parents up the chain = deeper = later).
-  const ordered = [...defs.values()].sort((a, b) => depth(a, defs) - depth(b, defs));
+  // Run a check AFTER the checks it consumes, so a supervisor folds in fresh
+  // input results within the same tick: topological order over the input DAG.
+  const ordered = topoOrder(defs);
   for (const def of ordered) {
     const state = await readState(def.id);
     if (await isDue(def, state, now)) {
@@ -93,10 +94,21 @@ export async function tick(): Promise<void> {
   }
 }
 
-function depth(def: Definition, defs: Map<string, Definition>): number {
-  let d = 0, cur = def.parent;
-  while (cur) { d++; cur = defs.get(cur)!.parent; }
-  return d;
+/** Topological sort: every check's inputs come before it. The loader has already
+ *  guaranteed there are no cycles, so a simple post-order DFS suffices. */
+function topoOrder(defs: Map<string, Definition>): Definition[] {
+  const ordered: Definition[] = [];
+  const done = new Set<string>();
+  const visit = (id: string) => {
+    if (done.has(id)) return;
+    done.add(id);
+    const def = defs.get(id);
+    if (!def) return;
+    for (const inputId of checkInputIds(def)) visit(inputId);
+    ordered.push(def);
+  };
+  for (const id of defs.keys()) visit(id);
+  return ordered;
 }
 
 async function main(): Promise<void> {

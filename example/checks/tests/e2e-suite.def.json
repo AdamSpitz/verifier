@@ -3,7 +3,6 @@
   "description": "Full end-to-end test suite across the dapps.",
   "trigger": { "type": "cron", "everyMinutes": 720 },
   "retention": { "keep": 2, "keepDays": 7 },
-  "command": ["tsx", "checks/tests/e2e-suite.ts"],
-  "parent": "tests",
+  "command": ["node", "checks/tests/e2e-suite.mjs"],
   "timeoutMs": 1800000
 }

@@ -1,7 +1,8 @@
 // types.ts — the contract shared by the harness and every check.
 //
 // The harness knows NOTHING about what a check does internally. It knows only:
-//   - how to decide a check is due (Definition)
+//   - how to decide a check is due (Definition.trigger)
+//   - what the check needs in order to run (Definition.inputs) and how to resolve it
 //   - how to run it (spawn `command`, read one Result JSON from stdout)
 //   - how to route the Result (by `status`)
 //
@@ -35,8 +36,55 @@ export interface Result {
  *  Prefer event/deploy triggers over cron; cron is the fallback for drift. */
 export type Trigger =
   | { type: "cron"; everyMinutes: number }
-  | { type: "onChildChange"; debounceMinutes: number } // for supervisors
+  | { type: "onInputChange"; debounceMinutes: number } // re-run when a `check` input is newer
   | { type: "manual" };                                 // only run when asked
+
+/** What a check consumes in order to run. This is the heart of the model:
+ *  a check — leaf OR supervisor — is just a function of its declared inputs.
+ *
+ *  There is no separate "supervisor" type. A supervisor is simply a check whose
+ *  inputs include the outputs of OTHER checks (`kind: "check"`). The hierarchy
+ *  (which manager summarizes which workers) emerges from those check-inputs; it
+ *  is a DAG, so one worker may feed more than one supervisor.
+ *
+ *  Three categories, increasingly general:
+ *   - `check`  : a formally-resolved read of another check's latest Result.
+ *   - `file`   : a formally-resolved read of a file in the workspace.
+ *   - `params` : static configuration data the check needs, carried in the def.
+ *   - `open`   : the escape hatch. The harness passes it through verbatim and the
+ *                check decides what it means (e.g. "go read this URL yourself").
+ *                Use a formal kind when one fits; reach for `open` when none does.
+ */
+export type Input = CheckInput | FileInput | ParamsInput | OpenInput;
+
+export interface CheckInput {
+  kind: "check";
+  id: string;          // another check whose latest Result becomes this input
+  role?: string;       // optional label for the consuming check's own use
+}
+export interface FileInput {
+  kind: "file";
+  path: string;        // relative to the workspace
+  as?: string;         // optional label
+}
+export interface ParamsInput {
+  kind: "params";
+  data: unknown;       // static config (e.g. a rollup rule, thresholds, an endpoint)
+}
+export interface OpenInput {
+  kind: "open";
+  /** Anything. The harness does not interpret it; it is delivered verbatim. */
+  [key: string]: unknown;
+}
+
+/** Inputs after the harness has resolved them, as delivered to the check
+ *  (JSON in the VERIFIER_INPUTS env var). Formal kinds gain their fetched data;
+ *  `params` and `open` pass through unchanged. */
+export type ResolvedInput =
+  | (CheckInput & { result: Result | null })
+  | (FileInput & { content: string | null })
+  | ParamsInput
+  | OpenInput;
 
 /** Retention policy, enforced by the pruner (which is itself just a check).
  *  Default keeps the latest result PLUS the latest non-pass within the window,
@@ -46,27 +94,18 @@ export interface Retention {
   keepDays?: number;  // also drop anything older than this many days
 }
 
-/** How a supervisor rolls its children's statuses into its own.
- *  Declared per-supervisor because aggregation is domain-specific:
- *  money invariants use "anyFail"; doc-quality might use "fractionUncertain". */
-export type RollupRule =
-  | { type: "anyFail" }                              // one child fail => subtree fail
-  | { type: "fractionUncertain"; threshold: number }; // > threshold uncertain => subtree uncertain
-
 export interface Definition {
   id: string;                 // unique, also the results subdir name. No slashes.
   description: string;
   trigger: Trigger;
   retention: Retention;
   /** The command the harness spawns. Argv form (no shell) to avoid quoting hazards.
-   *  e.g. ["tsx", "checks/money/supply-conservation.ts"] */
+   *  A check is any program that prints one Result JSON and exits — language-agnostic.
+   *  e.g. ["node", "checks/money/supply-conservation.mjs"] or ["python3", "..."] */
   command: string[];
-  /** Parent supervisor id, or null for a top-level node. Forms the tree. */
-  parent: string | null;
-  /** Present iff this node is a supervisor. The harness passes the child ids
-   *  to the supervisor command via env so the supervisor can read their results. */
-  children?: string[];
-  rollup?: RollupRule;
+  /** What this check reads. Empty/omitted for a pure leaf that looks at the live
+   *  system directly. A supervisor lists its workers here as `kind: "check"`. */
+  inputs?: Input[];
   /** Hard ceilings. Exceeding timeoutMs => the harness kills it and records `error`. */
   timeoutMs: number;
 }
@@ -76,7 +115,7 @@ export interface Definition {
 export interface RunState {
   lastRunStarted?: string;  // ISO 8601
   lastStatus?: Status;
-  /** For onChildChange supervisors: timestamp of the newest child result we've
-   *  already folded in, so we only re-run when a child is actually newer. */
-  lastChildSeen?: string;
+  /** For onInputChange checks: timestamp of the newest `check`-input result we've
+   *  already folded in, so we only re-run when an input is actually newer. */
+  lastInputSeen?: string;
 }

@@ -1,11 +1,13 @@
-// checks/tests/e2e-suite.ts — EXAMPLE wrapper turning an existing test suite
+// checks/tests/e2e-suite.mjs — EXAMPLE wrapper turning an existing test suite
 // into a check. This is how your unit/integration/e2e tests join the system
 // WITHOUT being rewritten: just translate exit code -> status.
+//
+// Self-contained: the only import is a Node builtin (node:child_process), never
+// the verifier repo.
 
 import { spawn } from "node:child_process";
-import type { Result } from "../../src/types.js";
 
-function runSuite(): Promise<Result> {
+function runSuite() {
   return new Promise((resolve) => {
     // Replace with your real command, e.g. ["vitest", "run", "--reporter=dot", "e2e"]
     const child = spawn("vitest", ["run", "e2e"], { stdio: ["ignore", "pipe", "pipe"] });

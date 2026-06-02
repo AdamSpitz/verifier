@@ -1,0 +1,22 @@
+{
+  "status": "uncertain",
+  "summary": "root: UNCERTAIN — 1 pass, 2 error",
+  "findings": [
+    {
+      "id": "money",
+      "status": "pass",
+      "summary": "money: PASS — 1 pass"
+    },
+    {
+      "id": "tests",
+      "status": "error"
+    },
+    {
+      "id": "docs",
+      "status": "error"
+    }
+  ],
+  "durationMs": 30,
+  "timestamp": "2026-06-02T16:29:31.201Z",
+  "checkId": "root"
+}

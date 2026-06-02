@@ -1,12 +1,10 @@
-// checks/docs/copy-makes-sense.ts — EXAMPLE LLM-judgment leaf.
+// checks/docs/copy-makes-sense.mjs — EXAMPLE LLM-judgment leaf.
+// Self-contained: prints one Result JSON, no imports from the verifier repo.
+//
 // The trustworthiness of an LLM check lives in the PROMPT DISCIPLINE:
 //   - it must be allowed (required, even) to say fail/uncertain
 //   - it must return a strict schema, not prose, so we can't misread agreeableness as pass
 //   - the prompt frames it as an adversarial reviewer, not a helpful assistant
-//
-// The API call here is illustrative; wire it to your real client.
-
-import type { Result, Status } from "../../src/types.js";
 
 const SYSTEM = `You are a hostile QA reviewer, not a helpful assistant. Your job is
 to find problems, not to reassure. Judge ONLY what is shown. You must answer with a
@@ -17,12 +15,12 @@ single JSON object and nothing else:
 - "pass": you actively checked and found no defect. Do NOT pass merely because nothing jumped out.
 Never invent context. If you lack what you'd need, return "uncertain", not "pass".`;
 
-async function fetchCopy(): Promise<string> {
+async function fetchCopy() {
   // Replace with a real fetch of the page/section's user-facing text.
   return "Welcome! Connect your wallet to claim your daily reward.";
 }
 
-async function main(): Promise<Result> {
+async function main() {
   const copy = await fetchCopy();
 
   // --- replace with your real Anthropic API call ---
@@ -32,7 +30,7 @@ async function main(): Promise<Result> {
   const text = JSON.stringify({ status: "pass", summary: "Copy is clear and consistent.", findings: [] });
   // -------------------------------------------------
 
-  let parsed: { status: Status; summary: string; findings?: unknown };
+  let parsed;
   try {
     parsed = JSON.parse(text.replace(/```json|```/g, "").trim());
   } catch {

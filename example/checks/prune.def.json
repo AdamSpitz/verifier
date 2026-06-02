@@ -3,7 +3,6 @@
   "description": "Enforce per-check retention. A check that trims results.",
   "trigger": { "type": "cron", "everyMinutes": 60 },
   "retention": { "keep": 1 },
-  "command": ["tsx", "checks/prune.ts"],
-  "parent": null,
+  "command": ["node", "checks/prune.mjs"],
   "timeoutMs": 60000
 }

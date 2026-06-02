@@ -1,18 +1,19 @@
-// checks/money/supply-conservation.ts — EXAMPLE deterministic leaf.
+// checks/money/supply-conservation.mjs — EXAMPLE deterministic leaf.
 // The highest-ROI kind: cheap, exact, money-touching. No LLM.
 //
-// Contract: do the check, print ONE Result JSON to stdout, exit 0.
+// A check is a self-contained script: it prints ONE Result JSON to stdout and
+// exits. It needs NOTHING from the verifier repo — run it with `node` directly.
 // Logs go to stderr so they don't pollute the result on stdout.
+//
+// Result shape: { status: "pass"|"fail"|"uncertain"|"error", summary: string, findings?: any }
 
-import type { Result } from "../../src/types.js";
-
-async function main(): Promise<Result> {
-  // --- replace with your real onchain reads (viem) ---
+async function main() {
+  // --- replace with your real onchain reads (e.g. viem) ---
   // const totalSupply = await token.read.totalSupply();
   // const sumOfBalances = await sumAllHolderBalances();
-  const totalSupply = BigInt(1_000_000);
-  const sumOfBalances = BigInt(1_000_000);
-  // ---------------------------------------------------
+  const totalSupply = 1_000_000n;
+  const sumOfBalances = 1_000_000n;
+  // --------------------------------------------------------
 
   if (totalSupply !== sumOfBalances) {
     return {

@@ -3,7 +3,6 @@
   "description": "Total token supply equals the sum of all holder balances.",
   "trigger": { "type": "cron", "everyMinutes": 5 },
   "retention": { "keep": 1, "keepDays": 7 },
-  "command": ["tsx", "checks/money/supply-conservation.ts"],
-  "parent": "money",
+  "command": ["node", "checks/money/supply-conservation.mjs"],
   "timeoutMs": 30000
 }
