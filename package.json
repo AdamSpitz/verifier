@@ -7,6 +7,7 @@
     "verifier-scheduler": "./dist/scheduler.js"
   },
   "scripts": {
+    "deploy-skill": "cp -r skills/using-verifier ~/Projects/ai-stuff/skills/coding/using-verifier",
     "build": "tsc",
     "schedule": "tsx src/scheduler.ts",
     "run": "tsx src/run.ts"
