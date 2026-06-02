@@ -119,8 +119,16 @@ parses it. Four kinds, increasingly general:
 
 A supervisor is just a check with `check` inputs. How it folds them — fixed code,
 a rule from a `params` input, or an LLM reading the child summaries — is the
-supervisor's own business. Keep the *status* deterministic and let any LLM enrich
-only the *summary*, so the model can't talk a fail into a pass.
+supervisor's own business. A "validation pass" or "campaign" is also just a
+supervisor check whose inputs define that pass; the DAG lets lower-level checks
+feed multiple passes. Keep the *status* deterministic where feasible and let any
+LLM enrich the summary/findings, so the model can't talk a fail into a pass.
+
+For fuzzy reviews, use `params` or prompt-file inputs to state explicit scope
+(surface, persona, depth, model, skipped areas). Use artifacts for Markdown/JSON
+reports, transcripts, screenshots, and other evidence. `status` is for harness
+routing; put severity/confidence/evidence in structured `findings` so supervisors
+can summarize and roll up nuance.
 
 ## Adding a check
 

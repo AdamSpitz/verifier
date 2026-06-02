@@ -40,20 +40,38 @@ Get these right when writing a check:
 - If your check **exits non-zero, times out, or prints non-JSON, the harness manufactures an `error` for you.** A check cannot hide by crashing — `process.exit(1)` on an unexpected throw is fine.
 - Log to **stderr**, never stdout — stdout is reserved for the single Result JSON.
 
+### Status vs. severity
+
+Use `status` for harness routing: should this page, queue, or be ignored? Use structured fields inside `findings` for the richer semantics humans and supervisors need: severity, confidence, evidence, owner, affected area, skipped scope, etc.
+
+A useful finding shape is:
+
+```json
+{
+  "severity": "blocker" | "high" | "medium" | "low" | "info",
+  "confidence": "high" | "medium" | "low",
+  "area": "onboarding",
+  "title": "No clear way for a donor to start funding",
+  "evidence": ["quote, path, screenshot artifact name, log excerpt, etc."],
+  "recommendation": "Add an obvious primary CTA on the project page."
+}
+```
+
+Examples:
+- `status: "fail"` with a `severity: "blocker"` finding means the system is concretely wrong and needs action now.
+- `status: "uncertain"` with a possible-high-severity finding means the check ran, found concerning evidence, but needs a smarter/wider look before paging as a definite breach.
+- `status: "pass"` should still say what was actually examined; don't imply unbounded coverage.
+
 ## Artifacts — per-run files for bulky evidence
 
-Use artifacts for files that are useful to inspect but too bulky or awkward for
-`findings`: screenshots, traces, raw logs, LLM transcripts, downloaded payloads,
-diffs, etc. The harness creates a unique directory for every run before spawning
-the check:
+Use artifacts for files that are useful to inspect but too bulky or awkward for `findings`: screenshots, traces, raw logs, LLM transcripts, downloaded payloads, diffs, etc. The harness creates a unique directory for every run before spawning the check:
 
 ```text
 VERIFIER_RUN_ID=2026-06-02T12-34-56.789Z-a8f3c91b
 VERIFIER_ARTIFACTS_DIR=/path/to/workspace/artifacts/<checkId>/<runId>
 ```
 
-Write files only inside `VERIFIER_ARTIFACTS_DIR`, then list them in the Result
-using workspace-relative paths:
+Write files only inside `VERIFIER_ARTIFACTS_DIR`, then list them in the Result using workspace-relative paths:
 
 ```json
 {
@@ -75,21 +93,13 @@ using workspace-relative paths:
 }
 ```
 
-Artifact fields: `name` and `path` are required by convention; `mimeType` and
-`description` are optional. Each run gets its own directory, so there are no
-filename conflicts or overwrites between runs. When retention deletes a result,
-it should delete the matching `artifacts/<checkId>/<runId>/` directory too.
+Artifact fields: `name` and `path` are required by convention; `mimeType` and `description` are optional. Each run gets its own directory, so there are no filename conflicts or overwrites between runs. When retention deletes a result, it should delete the matching `artifacts/<checkId>/<runId>/` directory too.
 
 ## A check is two files
 
 For a check `checks/<area>/<name>.mjs`, you write a script **and** a definition.
 
-A check is an **independent program that lives in your project**, not in the
-verifier repo. It imports **nothing** from the harness — it just reads env vars
-and prints one Result JSON. So it can be written in **any language** (the `command`
-is just argv). The examples are plain `.mjs` run with `node`: **no build step, no
-`tsx`, no dependency.** A bash or Python script that prints the Result shape is
-equally valid.
+A check is an **independent program that lives in your project**, not in the verifier repo. It imports **nothing** from the harness — it just reads env vars and prints one Result JSON. So it can be written in **any language** (the `command` is just argv). The examples are plain `.mjs` run with `node`: **no build step, no `tsx`, no dependency.** A bash or Python script that prints the Result shape is equally valid.
 
 ### 1. The script — `checks/<area>/<name>.mjs` (a leaf)
 
@@ -151,10 +161,28 @@ A check declares what it reads in `inputs`. The harness **resolves each input be
 
 - **`check`** — resolved to `{ ...input, result: <latest Result or null> }`. These inputs are also the **edges of the supervision DAG** (they drive the `onInputChange` trigger and run-ordering).
 - **`file`** — resolved to `{ ...input, content: <string or null> }`.
-- **`params`** — passed through verbatim. Where a rollup rule, thresholds, an endpoint, etc. live.
+- **`params`** — passed through verbatim. Where a rollup rule, thresholds, an endpoint, a prompt scope, an LLM model choice, or a validation-pass definition lives.
 - **`open`** — passed through verbatim; the harness does not interpret it. The check decides what it means. Reach for this only when no formal kind fits; prefer a formal kind for clarity.
 
-Reading them inside a check is just parsing an env var — no harness import:
+For fuzzy, LLM-driven, or agent-driven checks, be explicit about the scope in
+`params` or in a prompt file included as a `file` input. The point is not to make
+scope a harness primitive; it is to keep open-ended reviews comparable over time
+and legible to supervisors. Example params:
+
+```json
+{
+  "kind": "params",
+  "data": {
+    "surface": "LazyGiving project creation and funding",
+    "persona": "non-crypto donor",
+    "depth": "light confidence pass",
+    "model": "appropriate LLM/model name",
+    "expectedReport": "Markdown report with blockers, confusions, skipped areas, and evidence"
+  }
+}
+```
+
+Reading inputs inside a check is just parsing an env var — no harness import:
 
 ```js
 const inputs = JSON.parse(process.env.VERIFIER_INPUTS ?? "[]");
@@ -198,6 +226,36 @@ A supervisor is just a check with `check` inputs. Its definition adds them; its 
 ```
 
 The hierarchy is a DAG built from `check` inputs — no `parent`/`children` fields. The loader validates that every `check`-input id exists and that there are no cycles, failing loudly at load time. The scheduler runs checks in topological order, so a supervisor folds in fresh input results within the same tick.
+
+### Validation passes are supervisor checks
+
+Do not add a separate "campaign" or "validation pass" harness concept. A pass is
+just a named supervisor check whose inputs define the pass. Because the graph is
+a DAG, the same lower-level check can feed many passes:
+
+```text
+automated.lint ─────────────┬─ validation.pr
+automated.build ────────────┤
+automated.test-fast ────────┤
+release.ipfs-smoke ─────────┬─ validation.release-candidate
+review.newcomer.lazy-giving ┤
+review.security.contracts ───┤
+review.qa-synthesis ────────┴─ validation.full-launch
+```
+
+This keeps the harness small while letting a workspace grow structured passes such as `validation.pr`, `validation.light-confidence`, `validation.release-candidate`, and `validation.full-launch`.
+
+### Report-producing and manual-attestation checks
+
+Some important checks are activities, not simple predicates: a cold-start newcomer review, a hostile analyst pass, a smart-contract security read, a QA synthesis. Model these as ordinary checks that produce a Result plus a Markdown (or JSON) report artifact.
+
+A leaf may mean any of:
+- an automated script examined the system and wrote evidence;
+- an LLM/agent performed an exploratory review and wrote a report;
+- Adam manually reviewed something and wrote/updated a report;
+- a cheap attestation check verified that a required report exists, is fresh, covers required sections, names skipped scope, and has no unresolved blockers.
+
+This pattern is recursive: lower-level checks produce detailed reports; supervisors read their latest Results and report artifacts, summarize them, and propagate only the important findings upward. The supervisor may be deterministic, an LLM, or a human-mediated check, but it still emits exactly one Result.
 
 ## Triggers & self-scheduling
 
@@ -291,14 +349,36 @@ Set by the harness when spawning (so checks need no arg-parsing):
 `VERIFIER_ARTIFACTS_DIR`, `VERIFIER_STATE`, `VERIFIER_CHECK_ID`, `VERIFIER_RUN_ID`,
 and **`VERIFIER_INPUTS`** (the resolved inputs as JSON).
 
-## Writing trustworthy LLM-judgment checks
+## Writing trustworthy LLM/agent judgment checks
 
-The trustworthiness is in **prompt discipline**:
+The trustworthiness is in **prompt discipline** and **structured outputs**. LLMs and coding/browser agents are good verifier leaves when they are asked to inspect a bounded surface adversarially and leave evidence, not when they are asked for a vague green-light vibe.
+
+Recommended pattern:
 - Frame the model as a **hostile/adversarial reviewer**, not a helpful assistant.
-- **Require** it to be able to answer `fail`/`uncertain`; `pass` only after actively checking.
-- Demand a **strict JSON schema** (`{status, summary, findings}`), not prose.
-- If the model doesn't return parseable schema, that's **`error`**, not `pass`.
-- Set a generous `timeoutMs` (e.g. 120000).
+- Give it explicit scope: surface, persona, depth, time budget, files/URLs to inspect, and what is out of scope.
+- Require it to name **skipped scope** and evidence sources.
+- Require it to be able to answer `fail`/`uncertain`; `pass` only after actively checking the scoped rubric.
+- Demand a **strict JSON schema** for the Result (`{status, summary, findings, artifacts?}`), not prose on stdout.
+- Prefer detailed Markdown/JSON report artifacts for reasoning, transcripts, screenshots, and raw observations.
+- If the model/agent doesn't return parseable schema, crashes, or cannot access what it needs, that's **`error`**, not `pass`.
+- Set a generous `timeoutMs` (e.g. 120000 or more for browser/agent checks).
+
+Where possible, have the LLM produce structured findings and let deterministic code map those findings to `status` (for example, high-confidence blocker => `fail`; ambiguous high-severity concern => `uncertain`; no findings after the scoped rubric => `pass`). This is advice, not a harness requirement, but it makes optimistic false passes harder.
+
+## Coverage, freshness, and verifier-of-verifier checks
+
+Some of the highest-value checks verify the validation system itself:
+
+- `meta.liveness`: checks are not silent or overdue.
+- `coverage.testing-plan`: each major testing-plan item is represented by an automated check, report-producing check, manual attestation, or explicit "not covered yet" record.
+- `coverage.validation-roster`: required manual/LLM roles have fresh reports for the relevant validation pass.
+- `coverage.domains`: each product/domain has recent smoke or review coverage.
+- `staleness.known-gaps`: known gaps have not sat too long without owner/status/review.
+- `known-bad.*`: deliberately broken fixtures still cause the relevant checks to fail, proving the checks are capable of catching the class of bug they claim to catch.
+
+These are normal checks in the same DAG. They often read files, prior check
+Results, and report artifacts, then emit `fail` for concrete missing/stale
+coverage or `uncertain` when the validation story needs a wider human/LLM look.
 
 ## Wrapping conventional tests as a check
 
