@@ -5,34 +5,25 @@ description: Write and wire up "checks" for the verifier harness — a graph of 
 
 # Using the `verifier` harness
 
-`verifier` is a tiny harness for continuously verifying that a complex
-system is healthy. It's meant to stay small and stable — **you rarely need to
-touch the harness itself.** Your work is writing **checks** in this project's
-*verification workspace*.
+`verifier` is a tiny harness for continuously verifying that a complex system is healthy. Your work is writing **checks** in this project's *verification workspace*.
 
 ## The one idea
 
-Everything is a **check**: a command the harness spawns that prints exactly **one
-`Result` JSON object to stdout, then exits**. The harness knows only what a check
-*needs* (its `inputs`), how to run it, and how to route its result by `status`.
+Everything is a **check**: a command the harness spawns that prints exactly **one `Result` JSON object to stdout, then exits**. The harness knows only what a check *needs* (its `inputs`), how to run it, and how to route its result by `status`.
 
-**There is no separate "supervisor" type.** A supervisor is just a check whose
-**inputs include the outputs of other checks**:
+**There is no separate "supervisor" type.** A supervisor is just a check whose **inputs include the outputs of other checks**:
 
 - A **leaf** check's inputs are the live system (an RPC read, an HTTP fetch, a test run, an LLM judgment). It usually declares no `inputs` and just looks directly.
 - A **supervisor** check's inputs are its workers' latest results (declared as `kind: "check"` inputs), plus anything else it needs.
 
-The hierarchy — which manager summarizes which workers — *emerges* from the
-`check` inputs. It's a **DAG**, so one worker can report to more than one
-supervisor. No shared state, no agent framework, no ongoing processes: each check
-is a fresh, stateless evaluation that reads its declared inputs and emits a verdict.
+The hierarchy — which manager summarizes which workers — *emerges* from the `check` inputs. It's a **DAG**, so one worker can report to more than one supervisor. No shared state, no agent framework, no ongoing processes: each check is a fresh, stateless evaluation that reads its declared inputs and emits a verdict.
 
 ## The Result contract
 
 Print one JSON object then exit. The four statuses are distinguished by **who needs to act**:
 
 ```json
-{ "status": "pass" | "fail" | "uncertain" | "error", "summary": "one line", "findings": <anything> }
+{ "status": "pass" | "fail" | "uncertain" | "error", "summary": "one line", "nextRun": undefined | { "inMinutes": numberOfMinutes }, "findings": <anything> }
 ```
 
 | status | meaning | what the harness does |
@@ -42,12 +33,7 @@ Print one JSON object then exit. The four statuses are distinguished by **who ne
 | `uncertain` | ran fine, judgment is genuinely ambiguous; wants a smarter/wider look | queued (quiet) |
 | `error` | the **check itself** couldn't run — a blind spot | queued, **escalates to alert if it persists** |
 
-A check may also add an optional **`nextRun`** to say when it wants to run again
-(see Triggers & self-scheduling):
-
-```json
-{ "status": "pass", "summary": "...", "nextRun": { "inMinutes": 240 } }
-```
+A check may add an optional **`nextRun`** to say when it wants to run again (see Triggers & self-scheduling).
 
 Get these right when writing a check:
 - A breach of the system is **`fail`**. The check being unable to determine the answer (RPC down, LLM returned garbage, missing data) is **`error`**, never `pass`. Never paper over uncertainty as `pass`.
@@ -114,9 +100,7 @@ Field rules:
 
 ## Inputs — the heart of the model
 
-A check declares what it reads in `inputs`. The harness **resolves each input
-before spawning** and delivers them all as JSON in the `VERIFIER_INPUTS` env var.
-Four kinds, increasingly general:
+A check declares what it reads in `inputs`. The harness **resolves each input before spawning** and delivers them all as JSON in the `VERIFIER_INPUTS` env var. Four kinds, increasingly general:
 
 ```json
 { "kind": "check",  "id": "money.supply", "role": "worker" }   // another check's latest Result
@@ -145,8 +129,7 @@ workers = [i for i in inputs if i["kind"] == "check"]
 
 ## Supervisors (checks that read other checks)
 
-A supervisor is just a check with `check` inputs. Its definition adds them; its
-script reads their resolved results and emits one Result:
+A supervisor is just a check with `check` inputs. Its definition adds them; its script reads their resolved results and emits one Result:
 
 ```json
 {
@@ -165,30 +148,20 @@ script reads their resolved results and emits one Result:
 }
 ```
 
-**How a supervisor folds its inputs is entirely the supervisor's business** —
-fixed code, a rule read from a `params` input, or an LLM reading the child
-summaries. There is one reusable generic supervisor (`checks/supervisor.mjs`) that
-folds by a rule from its `params` input; point many definitions at it, or write a
-bespoke script when you need richer judgment.
+**How a supervisor folds its inputs is entirely the supervisor's business** — fixed code, a rule read from a `params` input, or an LLM reading the child summaries. There is one reusable generic supervisor (`checks/supervisor.mjs`) that folds by a rule from its `params` input; point many definitions at it, or write a bespoke script when you need richer judgment.
 
-**Discipline (advice, not enforced):** decide the **status deterministically**
-(from a rule or plain code) and use an LLM only to enrich the **summary** — so the
-model can't talk a fail into a pass. Common rollup rules:
+**Discipline (advice, not enforced):** decide the **status deterministically** (from a rule or plain code) and use an LLM only to enrich the **summary** — so the model can't talk a fail into a pass. Common rollup rules:
 
 ```json
 { "type": "anyFail" }                              // any fail => fail; any uncertain/error => uncertain
 { "type": "fractionUncertain", "threshold": 0.3 }  // > threshold soft => uncertain
 ```
 
-The hierarchy is a DAG built from `check` inputs — no `parent`/`children` fields.
-The loader validates that every `check`-input id exists and that there are no
-cycles, failing loudly at load time. The scheduler runs checks in topological
-order, so a supervisor folds in fresh input results within the same tick.
+The hierarchy is a DAG built from `check` inputs — no `parent`/`children` fields. The loader validates that every `check`-input id exists and that there are no cycles, failing loudly at load time. The scheduler runs checks in topological order, so a supervisor folds in fresh input results within the same tick.
 
 ## Triggers & self-scheduling
 
-The `trigger` in a def is the **seed** (how it runs the first time) and the
-**fallback** (when a run doesn't say otherwise):
+The `trigger` in a def is the **seed** (how it runs the first time) and the **fallback** (when a run doesn't say otherwise):
 
 ```json
 { "type": "cron", "everyMinutes": 5 }                  // poll on an interval
@@ -196,11 +169,9 @@ The `trigger` in a def is the **seed** (how it runs the first time) and the
 { "type": "manual" }                                   // don't auto-run; trigger by hand
 ```
 
-Prefer `onInputChange` for supervisors. For leaves, `cron` is the fallback for
-drift you can't event-trigger.
+Prefer `onInputChange` for supervisors. For leaves, `cron` is the fallback for drift you can't event-trigger.
 
-**Each run can override its own next run** by emitting `nextRun` in its Result —
-this is usually the better lever than a fixed `everyMinutes`:
+**Each run can override its own next run** by emitting `nextRun` in its Result — this is usually the better lever than a fixed `everyMinutes`:
 
 ```js
 return { status: ok ? "pass" : "fail", summary,
@@ -208,30 +179,15 @@ return { status: ok ? "pass" : "fail", summary,
 return { ...result, nextRun: "manual" };          // "don't auto-run me again"
 ```
 
-The offset is **relative** — the harness records `nextRunAt = runFinished + inMinutes`
-in `state/<id>.json` (clamped to [1 min, 30 days]). So a manual run pushes the next
-auto-run back to "inMinutes from *then*". With no `nextRun`, the def's `trigger`
-applies (cron → its interval; onInputChange/manual → no timer). **Let the data
-retune frequency** — a check that hasn't changed state in months is running too
-often; widen the interval or have it back itself off.
+The offset is **relative** — the harness records `nextRunAt = runFinished + inMinutes` in `state/<id>.json` (clamped to [1 min, 30 days]). So a manual run pushes the next auto-run back to "inMinutes from *then*". With no `nextRun`, the def's `trigger` applies (cron → its interval; onInputChange/manual → no timer). **Let the data retune frequency** — a check that hasn't changed state in months is running too often; widen the interval or have it back itself off.
 
 Two things the harness owns, so you don't have to:
-- **An `error` result is always retried** on a short fixed backoff regardless of
-  `nextRun` — a check that couldn't run can't be trusted to reschedule itself, and
-  a blind spot must never go silent.
+- **An `error` result is always retried** on a short fixed backoff regardless of `nextRun` — a check that couldn't run can't be trusted to reschedule itself, and a blind spot must never go silent.
 - **Silent/overdue checks are caught by the `meta.liveness` watchdog** (below).
 
 ## The liveness watchdog (`meta.liveness`)
 
-Self-scheduling opens one blind spot: a check that goes *silent* — newly defined
-and never run, or self-scheduled far out and then never picked up — leaves no
-result to read, so the pull loop can't see it. `checks/meta/liveness.mjs` is a
-normal check that **observes freshness and runs nothing**: it scans every def's
-`state/<id>.json` and flags any that are silent (never ran) or overdue (past
-`nextRunAt` by a grace margin), emitting `fail` when something's wrong. It's the
-supervisor of last resort; copy it into any real workspace and let the heartbeat
-dead-man's-switch watch it from outside. Don't make the *scheduler* a check — the
-engine that runs checks can't itself be one; only the freshness *observer* can.
+Self-scheduling opens one blind spot: a check that goes *silent* — newly defined and never run, or self-scheduled far out and then never picked up — leaves no result to read, so the pull loop can't see it. `checks/meta/liveness.mjs` is a normal check that **observes freshness and runs nothing**: it scans every def's `state/<id>.json` and flags any that are silent (never ran) or overdue (past `nextRunAt` by a grace margin), emitting `fail` when something's wrong. It's the supervisor of last resort; copy it into any real workspace and let the heartbeat dead-man's-switch watch it from outside. Don't make the *scheduler* a check — the engine that runs checks can't itself be one; only the freshness *observer* can.
 
 ## Retention
 
@@ -239,9 +195,7 @@ engine that runs checks can't itself be one; only the freshness *observer* can.
 { "keep": 1, "keepDays": 7 }
 ```
 
-The pruner keeps the newest `keep` results, **plus** the newest non-`pass` within
-the window (so a transient failure doesn't vanish before you see it), and drops
-anything older than `keepDays` (never below `keep`). `keepDays` is optional.
+The pruner keeps the newest `keep` results, **plus** the newest non-`pass` within the window (so a transient failure doesn't vanish before you see it), and drops anything older than `keepDays` (never below `keep`). `keepDays` is optional.
 
 ## Adding a check — the procedure
 
@@ -250,18 +204,17 @@ anything older than `keepDays` (never below `keep`). `keepDays` is optional.
 3. **Add a `{ "kind": "check", "id": "<name>" }` input to whichever supervisor should roll it up.** (Forgetting this means it runs but never bubbles up.)
 4. Run it once to verify (below) and read the printed Result.
 
-No harness change is ever needed.
-
 ## Running / verifying
 
+Assume the verifier harness is already installed on PATH.
+
+Run a check once:
+
 ```
-node dist/run.js --workspace /path/to/workspace <checkId>     # built, one-shot
-node dist/run.js /path/to/workspace <checkId>                 # positional shorthand
-verifier-run --workspace /path/to/workspace <checkId>         # installed on PATH
+verifier-run --workspace /path/to/workspace <checkId>
 ```
 
-`run root` runs the root supervisor and prints the rolled-up report — that **is
-the dashboard** (no web UI by design). Exit code is 1 on `fail`, else 0.
+`verifier-run --workspace /path/to/workspace root` runs the root supervisor and prints the rolled-up report — that **is the dashboard** (no web UI by design). Exit code is 1 on `fail`, else 0.
 
 The long-running loop (production) is the scheduler:
 
@@ -269,8 +222,14 @@ The long-running loop (production) is the scheduler:
 verifier-scheduler --workspace /path/to/workspace
 ```
 
+The heartbeat dead-man's-switch is intentionally outside the scheduler. Put the installed heartbeat command in real OS cron, for example:
+
+```cron
+*/5 * * * * heartbeat-check.sh /path/to/workspace
+```
+
 Workspace can also come from `VERIFIER_WORKSPACE`; individual dirs override with
-`VERIFIER_CHECKS` / `VERIFIER_RESULTS` / `VERIFIER_STATE`.
+`VERIFIER_CHECKS` / `VERIFIER_RESULTS` / `VERIFIER_STATE` / `VERIFIER_HEARTBEAT`.
 
 ## Workspace layout
 
@@ -300,8 +259,7 @@ The trustworthiness is in **prompt discipline**:
 
 ## Wrapping conventional tests as a check
 
-Your existing unit/integration/e2e suites join the system without rewriting —
-just translate exit code to status:
+Your existing unit/integration/e2e suites join the system without rewriting — just translate exit code to status:
 
 ```ts
 import { spawn } from "node:child_process";
@@ -312,18 +270,3 @@ child.on("close", (code) => console.log(JSON.stringify(
   code === 0 ? { status: "pass", summary: "e2e suite passed." }
              : { status: "fail", summary: `e2e suite failed (exit ${code}).`, findings: { tail: out.slice(-3000) } })));
 ```
-
-## Things to deliberately NOT do
-
-- Don't add state, a database, or cross-check communication. Checks are stateless; the only "memory" is the results history on disk.
-- Don't build a dashboard — `run root` is it.
-- Don't put logic in `.def.json` — it's pure data; logic lives in the command.
-- Don't let a supervisor's LLM summary change the deterministic rollup status.
-- Don't return `pass` when you mean "I couldn't tell" — that's `uncertain` or `error`.
-
-## High-ROI check ideas
-
-Deterministic, cheap, exact, consequence-bearing checks are best (conservation/
-accounting invariants, "X always equals Y", liveness of a critical endpoint, a
-known-bad input the system *should* reject). Also **seed known-bad cases** and
-assert your checks catch them — that's how you verify the verifier itself.
