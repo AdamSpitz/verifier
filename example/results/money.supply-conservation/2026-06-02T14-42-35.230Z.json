@@ -1,0 +1,7 @@
+{
+  "status": "pass",
+  "summary": "Total supply equals sum of balances.",
+  "durationMs": 149,
+  "timestamp": "2026-06-02T14:42:35.230Z",
+  "checkId": "money.supply-conservation"
+}

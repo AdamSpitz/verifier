@@ -1,0 +1,11 @@
+{
+  "id": "tests",
+  "description": "Conventional automated test suites.",
+  "trigger": { "type": "onChildChange", "debounceMinutes": 10 },
+  "retention": { "keep": 3 },
+  "command": ["tsx", "checks/supervisor.ts"],
+  "parent": "root",
+  "children": ["tests.e2e"],
+  "rollup": { "type": "anyFail" },
+  "timeoutMs": 60000
+}

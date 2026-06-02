@@ -1,0 +1,92 @@
+// runner.ts — run ONE check. Spawns its command, enforces a timeout, parses
+// the single Result it prints. This is the only place the harness touches a
+// check, and it never branches on what the check does. A check that hangs,
+// crashes, or prints garbage becomes a clean `error` Result — it cannot hide.
+
+import { spawn } from "node:child_process";
+import type { Definition, Result } from "./types.js";
+
+export async function runCheck(def: Definition): Promise<Result> {
+  const started = Date.now();
+  const [cmd, ...args] = def.command;
+
+  return await new Promise<Result>((resolve) => {
+    const child = spawn(cmd, args, {
+      // Pass identity + where to read/write via env so checks need no arg-parsing.
+      // CHILD_IDS lets a supervisor know which children's results to read.
+      env: {
+        ...process.env,
+        VERIFIER_CHECK_ID: def.id,
+        VERIFIER_CHILD_IDS: (def.children ?? []).join(","),
+      },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+
+    let stdout = "";
+    let stderr = "";
+    let settled = false;
+
+    const finish = (r: Result) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve({ ...r, durationMs: Date.now() - started });
+    };
+
+    // Hard ceiling. A confused LLM check can't burn the wallet forever.
+    const timer = setTimeout(() => {
+      child.kill("SIGKILL");
+      finish({
+        status: "error",
+        summary: `Check timed out after ${def.timeoutMs}ms and was killed.`,
+        findings: { stderrTail: stderr.slice(-2000) },
+      });
+    }, def.timeoutMs);
+
+    child.stdout.on("data", (d) => (stdout += d));
+    child.stderr.on("data", (d) => (stderr += d));
+
+    child.on("error", (err) =>
+      finish({ status: "error", summary: `Could not spawn check: ${err.message}` }),
+    );
+
+    child.on("close", (code) => {
+      if (settled) return;
+      if (code !== 0) {
+        return finish({
+          status: "error",
+          summary: `Check exited with code ${code}.`,
+          findings: { stderrTail: stderr.slice(-2000) },
+        });
+      }
+      const parsed = parseResult(stdout);
+      finish(
+        parsed ?? {
+          status: "error",
+          summary: "Check exited 0 but did not print a valid Result JSON.",
+          findings: { stdoutTail: stdout.slice(-2000) },
+        },
+      );
+    });
+  });
+}
+
+/** Accept the last JSON object printed (lets checks log freely to stdout before
+ *  the result, though stderr is the better place for logs). Returns null if no
+ *  valid Result with a known status is found. */
+function parseResult(stdout: string): Result | null {
+  const trimmed = stdout.trim();
+  if (!trimmed) return null;
+  // Try whole-stdout first (the clean case), then fall back to last line.
+  for (const candidate of [trimmed, trimmed.split("\n").at(-1) ?? ""]) {
+    try {
+      const obj = JSON.parse(candidate);
+      if (obj && typeof obj.status === "string" &&
+          ["pass", "fail", "uncertain", "error"].includes(obj.status) &&
+          typeof obj.summary === "string") {
+        return obj as Result;
+      }
+    } catch { /* try next */ }
+  }
+  return null;
+}

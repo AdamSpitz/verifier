@@ -1,0 +1,9 @@
+{
+  "id": "docs.copy-makes-sense",
+  "description": "User-facing copy reads clearly and is not misleading.",
+  "trigger": { "type": "cron", "everyMinutes": 1440 },
+  "retention": { "keep": 1, "keepDays": 14 },
+  "command": ["tsx", "checks/docs/copy-makes-sense.ts"],
+  "parent": "docs",
+  "timeoutMs": 120000
+}

@@ -1,0 +1,8 @@
+{
+  "status": "pass",
+  "summary": "Copy is clear and consistent.",
+  "findings": [],
+  "durationMs": 149,
+  "timestamp": "2026-06-02T14:42:44.222Z",
+  "checkId": "docs.copy-makes-sense"
+}

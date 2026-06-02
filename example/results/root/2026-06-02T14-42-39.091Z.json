@@ -1,0 +1,21 @@
+{
+  "status": "uncertain",
+  "summary": "root: UNCERTAIN — 3 error",
+  "findings": [
+    {
+      "id": "money",
+      "status": "error"
+    },
+    {
+      "id": "tests",
+      "status": "error"
+    },
+    {
+      "id": "docs",
+      "status": "error"
+    }
+  ],
+  "durationMs": 168,
+  "timestamp": "2026-06-02T14:42:39.091Z",
+  "checkId": "root"
+}

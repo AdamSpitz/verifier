@@ -1,0 +1,11 @@
+{
+  "id": "root",
+  "description": "Whole-project health: rolls up money, tests, docs.",
+  "trigger": { "type": "onChildChange", "debounceMinutes": 15 },
+  "retention": { "keep": 5, "keepDays": 30 },
+  "command": ["tsx", "checks/supervisor.ts"],
+  "parent": null,
+  "children": ["money", "tests", "docs"],
+  "rollup": { "type": "anyFail" },
+  "timeoutMs": 60000
+}

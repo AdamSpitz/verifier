@@ -1,0 +1,9 @@
+{
+  "id": "tests.e2e",
+  "description": "Full end-to-end test suite across the dapps.",
+  "trigger": { "type": "cron", "everyMinutes": 720 },
+  "retention": { "keep": 2, "keepDays": 7 },
+  "command": ["tsx", "checks/tests/e2e-suite.ts"],
+  "parent": "tests",
+  "timeoutMs": 1800000
+}
