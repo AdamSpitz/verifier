@@ -4,9 +4,8 @@
 
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { getChecksDir } from "./config.js";
 import type { Definition } from "./types.js";
-
-const CHECKS_DIR = process.env.VERIFIER_CHECKS ?? "checks";
 
 /** Recursively collect *.def.json files. Subdirectories are purely for your
  *  own organisation (checks/money/, checks/docs/) — the tree that matters is
@@ -23,7 +22,7 @@ async function findDefFiles(dir: string): Promise<string[]> {
 }
 
 export async function loadDefinitions(): Promise<Map<string, Definition>> {
-  const files = await findDefFiles(CHECKS_DIR);
+  const files = await findDefFiles(getChecksDir());
   const defs = new Map<string, Definition>();
   for (const f of files) {
     const def = JSON.parse(await fs.readFile(f, "utf8")) as Definition;

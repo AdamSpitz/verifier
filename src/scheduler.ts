@@ -1,3 +1,4 @@
+#!/usr/bin/env node
 // scheduler.ts — the only long-running process. A dumb loop:
 //   read definitions + state + clock  ->  what's due?  ->  run it  ->  write result, state, route
 // Sequential by default (legible, reproducible). A bounded pool is a later option.
@@ -5,17 +6,17 @@
 // Crash-safety: state is written AFTER the result. If we die mid-run, on restart
 // we simply re-run a due check. Checks are read-only and idempotent, so that's safe.
 
+import { consumeWorkspaceFlag, getHeartbeatPath, getStateDir, setWorkspaceDir } from "./config.js";
 import { loadDefinitions } from "./loader.js";
 import { runCheck } from "./runner.js";
 import { route, dispatch } from "./router.js";
 import {
-  writeResult, writeState, readState, latestResult, listResultFiles, readResult,
+  writeResult, writeState, readState, listResultFiles, readResult,
 } from "./store.js";
 import type { Definition, RunState } from "./types.js";
 import { promises as fs } from "node:fs";
 
 const TICK_MS = 30_000;                                   // how often we re-evaluate
-const HEARTBEAT = process.env.VERIFIER_HEARTBEAT ?? "state/heartbeat";
 
 async function isDue(def: Definition, state: RunState, now: number): Promise<boolean> {
   switch (def.trigger.type) {
@@ -99,11 +100,22 @@ function depth(def: Definition, defs: Map<string, Definition>): number {
 }
 
 async function main(): Promise<void> {
+  let args: string[] = [];
+  try {
+    args = consumeWorkspaceFlag(process.argv.slice(2));
+  } catch (e) {
+    console.error((e as Error).message);
+    process.exit(2);
+  }
+  // Preferred: scheduler --workspace <verification-workspace>
+  // Also allow: scheduler <verification-workspace>
+  if (args[0]) setWorkspaceDir(args[0]);
+
   // eslint-disable-next-line no-constant-condition
   while (true) {
     await tick();
-    await fs.mkdir("state", { recursive: true }).catch(() => {});
-    await fs.writeFile(HEARTBEAT, new Date().toISOString()).catch(() => {});
+    await fs.mkdir(getStateDir(), { recursive: true }).catch(() => {});
+    await fs.writeFile(getHeartbeatPath(), new Date().toISOString()).catch(() => {});
     await new Promise((r) => setTimeout(r, TICK_MS));
   }
 }

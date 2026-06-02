@@ -3,9 +3,10 @@
 # Put it in real OS cron (e.g. every 5 min). It pages you if the scheduler's
 # heartbeat is stale, because the scheduler cannot detect its own death.
 #
-#   */5 * * * * /path/to/verifier/heartbeat-check.sh
+#   */5 * * * * /usr/local/bin/heartbeat-check.sh /path/to/verification-workspace
 set -euo pipefail
-HEARTBEAT="${VERIFIER_HEARTBEAT:-state/heartbeat}"
+WORKSPACE="${1:-${VERIFIER_WORKSPACE:-$PWD}}"
+HEARTBEAT="${VERIFIER_HEARTBEAT:-$WORKSPACE/state/heartbeat}"
 MAX_AGE_SEC="${MAX_AGE_SEC:-180}"   # alert if no tick in 3 min
 
 if [[ ! -f "$HEARTBEAT" ]]; then

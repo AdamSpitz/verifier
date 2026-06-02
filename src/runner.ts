@@ -4,6 +4,7 @@
 // crashes, or prints garbage becomes a clean `error` Result — it cannot hide.
 
 import { spawn } from "node:child_process";
+import { getChecksDir, getResultsDir, getStateDir, getWorkspaceDir } from "./config.js";
 import type { Definition, Result } from "./types.js";
 
 export async function runCheck(def: Definition): Promise<Result> {
@@ -12,10 +13,16 @@ export async function runCheck(def: Definition): Promise<Result> {
 
   return await new Promise<Result>((resolve) => {
     const child = spawn(cmd, args, {
-      // Pass identity + where to read/write via env so checks need no arg-parsing.
-      // CHILD_IDS lets a supervisor know which children's results to read.
+      // Run check commands from the project-specific workspace so definitions can
+      // use simple relative paths like ["tsx", "checks/foo.ts"]. Pass identity +
+      // resolved directories via env so checks need no arg-parsing.
+      cwd: getWorkspaceDir(),
       env: {
         ...process.env,
+        VERIFIER_WORKSPACE: getWorkspaceDir(),
+        VERIFIER_CHECKS: getChecksDir(),
+        VERIFIER_RESULTS: getResultsDir(),
+        VERIFIER_STATE: getStateDir(),
         VERIFIER_CHECK_ID: def.id,
         VERIFIER_CHILD_IDS: (def.children ?? []).join(","),
       },

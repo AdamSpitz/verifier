@@ -9,10 +9,8 @@
 
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { getResultsDir, getStateDir } from "./config.js";
 import type { Result, RunState } from "./types.js";
-
-const RESULTS_DIR = process.env.VERIFIER_RESULTS ?? "results";
-const STATE_DIR = process.env.VERIFIER_STATE ?? "state";
 
 /** ISO timestamps contain ':' which is illegal in some filenames; swap for '-'.
  *  Still lexically sortable, still human-readable. */
@@ -33,7 +31,7 @@ async function writeAtomic(file: string, data: string): Promise<void> {
 }
 
 export async function writeResult(checkId: string, result: Result): Promise<void> {
-  const dir = path.join(RESULTS_DIR, checkId);
+  const dir = path.join(getResultsDir(), checkId);
   await ensureDir(dir);
   const ts = result.timestamp ?? new Date().toISOString();
   const file = path.join(dir, tsToFilename(ts));
@@ -43,7 +41,7 @@ export async function writeResult(checkId: string, result: Result): Promise<void
 
 /** List a check's result files, newest first. The directory IS the index. */
 export async function listResultFiles(checkId: string): Promise<string[]> {
-  const dir = path.join(RESULTS_DIR, checkId);
+  const dir = path.join(getResultsDir(), checkId);
   let names: string[];
   try {
     names = await fs.readdir(dir);
@@ -73,13 +71,14 @@ export async function deleteResult(file: string): Promise<void> {
 
 export async function readState(checkId: string): Promise<RunState> {
   try {
-    return JSON.parse(await fs.readFile(path.join(STATE_DIR, checkId + ".json"), "utf8"));
+    return JSON.parse(await fs.readFile(path.join(getStateDir(), checkId + ".json"), "utf8"));
   } catch {
     return {}; // no state yet == never run
   }
 }
 
 export async function writeState(checkId: string, state: RunState): Promise<void> {
-  await ensureDir(STATE_DIR);
-  await writeAtomic(path.join(STATE_DIR, checkId + ".json"), JSON.stringify(state, null, 2));
+  const stateDir = getStateDir();
+  await ensureDir(stateDir);
+  await writeAtomic(path.join(stateDir, checkId + ".json"), JSON.stringify(state, null, 2));
 }

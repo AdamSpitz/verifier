@@ -12,17 +12,22 @@ Everything is a **check**: a command that prints one `Result` JSON and exits. Th
 
     src/            the harness (write once, ~freeze)
       types.ts        the Result/Definition contract — read this first
+      config.ts       resolves the per-project verification workspace
       loader.ts       reads checks/*.def.json, validates the tree
       runner.ts       spawns one check, enforces timeout, manufactures `error`
       store.ts        directory-as-index JSON storage + run state
       router.ts       pass=ignore fail=alert uncertain=queue error=queue→alert-if-stale
       scheduler.ts    the only long-running process: due? -> run -> store -> route
-      run.ts          one-shot CLI: `tsx src/run.ts <checkId>`
+      run.ts          one-shot CLI: `verifier-run --workspace <dir> <checkId>`
     heartbeat-check.sh   dead-man's-switch — runs from REAL OS cron, outside all this
 
-### Per-project stuff
+### Per-project verification workspace
 
-Layout of a project's stuff (what do we call this?):
+Call the project-specific directory the **verification workspace**: it is not the
+harness and not necessarily the project root; it is the workspace where this
+project's checks, result history, and mutable state live.
+
+Layout:
 
     checks/         YOUR checks (grows forever) — logic + *.def.json definitions
       supervisor.ts   generic supervisor, reused by every supervisor node
@@ -54,9 +59,24 @@ Triggers: prefer `onChildChange`/event/deploy over `cron`. Cron is the fallback 
 
 ## Running
 
-    npx tsx src/scheduler.ts        # the loop (run under a process supervisor)
-    npx tsx src/run.ts root         # one-shot: print the whole-project report
-    npx tsx src/run.ts <checkId>    # run any check now
+From this repo during development:
+
+    npm run build
+    node dist/scheduler.js --workspace /path/to/verification-workspace
+    node dist/run.js --workspace /path/to/verification-workspace root
+    node dist/run.js /path/to/verification-workspace <checkId>   # positional shorthand
+
+Installed on PATH:
+
+    verifier-scheduler --workspace /path/to/verification-workspace
+    verifier-run --workspace /path/to/verification-workspace root
+    heartbeat-check.sh /path/to/verification-workspace
+
+The workspace can also be supplied with `VERIFIER_WORKSPACE`. The harness then
+uses `$VERIFIER_WORKSPACE/checks`, `$VERIFIER_WORKSPACE/results`, and
+`$VERIFIER_WORKSPACE/state` by default. You can still override individual paths
+with `VERIFIER_CHECKS`, `VERIFIER_RESULTS`, `VERIFIER_STATE`, or
+`VERIFIER_HEARTBEAT`.
 
 ## Three things to deliberately NOT build
 

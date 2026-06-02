@@ -2,7 +2,12 @@
   "name": "verifier",
   "private": true,
   "type": "module",
+  "bin": {
+    "verifier-run": "./dist/run.js",
+    "verifier-scheduler": "./dist/scheduler.js"
+  },
   "scripts": {
+    "build": "tsc",
     "schedule": "tsx src/scheduler.ts",
     "run": "tsx src/run.ts"
   },
