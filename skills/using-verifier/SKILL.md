@@ -5,9 +5,10 @@ description: Write and wire up "checks" for the verifier harness — a graph of 
 
 # Using the `verifier` harness
 
-`verifier` is a tiny, frozen harness for continuously verifying that a complex
-system is healthy. **You almost never touch the harness.** Your work is writing
-**checks** in this project's *verification workspace*.
+`verifier` is a tiny harness for continuously verifying that a complex
+system is healthy. It's meant to stay small and stable — **you rarely need to
+touch the harness itself.** Your work is writing **checks** in this project's
+*verification workspace*.
 
 ## The one idea
 
@@ -40,6 +41,13 @@ Print one JSON object then exit. The four statuses are distinguished by **who ne
 | `fail` | ran fine, the **system under test** is wrong | **alerts/pages** |
 | `uncertain` | ran fine, judgment is genuinely ambiguous; wants a smarter/wider look | queued (quiet) |
 | `error` | the **check itself** couldn't run — a blind spot | queued, **escalates to alert if it persists** |
+
+A check may also add an optional **`nextRun`** to say when it wants to run again
+(see Triggers & self-scheduling):
+
+```json
+{ "status": "pass", "summary": "...", "nextRun": { "inMinutes": 240 } }
+```
 
 Get these right when writing a check:
 - A breach of the system is **`fail`**. The check being unable to determine the answer (RPC down, LLM returned garbage, missing data) is **`error`**, never `pass`. Never paper over uncertainty as `pass`.
@@ -177,17 +185,53 @@ The loader validates that every `check`-input id exists and that there are no
 cycles, failing loudly at load time. The scheduler runs checks in topological
 order, so a supervisor folds in fresh input results within the same tick.
 
-## Triggers
+## Triggers & self-scheduling
+
+The `trigger` in a def is the **seed** (how it runs the first time) and the
+**fallback** (when a run doesn't say otherwise):
 
 ```json
 { "type": "cron", "everyMinutes": 5 }                  // poll on an interval
 { "type": "onInputChange", "debounceMinutes": 5 }      // re-run when a `check` input is newer
-{ "type": "manual" }                                   // only run via the one-shot CLI
+{ "type": "manual" }                                   // don't auto-run; trigger by hand
 ```
 
 Prefer `onInputChange` for supervisors. For leaves, `cron` is the fallback for
-drift you can't event-trigger. **Let the data retune frequency** — a check that
-hasn't changed state in months is running too often; widen `everyMinutes`.
+drift you can't event-trigger.
+
+**Each run can override its own next run** by emitting `nextRun` in its Result —
+this is usually the better lever than a fixed `everyMinutes`:
+
+```js
+return { status: ok ? "pass" : "fail", summary,
+         nextRun: { inMinutes: ok ? 240 : 5 } };  // adaptive backoff: relax when green
+return { ...result, nextRun: "manual" };          // "don't auto-run me again"
+```
+
+The offset is **relative** — the harness records `nextRunAt = runFinished + inMinutes`
+in `state/<id>.json` (clamped to [1 min, 30 days]). So a manual run pushes the next
+auto-run back to "inMinutes from *then*". With no `nextRun`, the def's `trigger`
+applies (cron → its interval; onInputChange/manual → no timer). **Let the data
+retune frequency** — a check that hasn't changed state in months is running too
+often; widen the interval or have it back itself off.
+
+Two things the harness owns, so you don't have to:
+- **An `error` result is always retried** on a short fixed backoff regardless of
+  `nextRun` — a check that couldn't run can't be trusted to reschedule itself, and
+  a blind spot must never go silent.
+- **Silent/overdue checks are caught by the `meta.liveness` watchdog** (below).
+
+## The liveness watchdog (`meta.liveness`)
+
+Self-scheduling opens one blind spot: a check that goes *silent* — newly defined
+and never run, or self-scheduled far out and then never picked up — leaves no
+result to read, so the pull loop can't see it. `checks/meta/liveness.mjs` is a
+normal check that **observes freshness and runs nothing**: it scans every def's
+`state/<id>.json` and flags any that are silent (never ran) or overdue (past
+`nextRunAt` by a grace margin), emitting `fail` when something's wrong. It's the
+supervisor of last resort; copy it into any real workspace and let the heartbeat
+dead-man's-switch watch it from outside. Don't make the *scheduler* a check — the
+engine that runs checks can't itself be one; only the freshness *observer* can.
 
 ## Retention
 
@@ -232,8 +276,9 @@ Workspace can also come from `VERIFIER_WORKSPACE`; individual dirs override with
 
 ```
 checks/    YOUR checks (grows forever): *.mjs logic + *.def.json definitions
-           supervisor.mjs  (one reusable generic supervisor; optional)
-           prune.mjs       (retention enforcement — itself a check)
+           supervisor.mjs    (one reusable generic supervisor; optional)
+           prune.mjs         (retention enforcement — itself a check)
+           meta/liveness.mjs (the silent/overdue watchdog — itself a check)
 results/   results/<checkId>/<ISO-timestamp>.json   (rolling, pruned, newest-first)
 state/     state/<checkId>.json + heartbeat         (mutable run state)
 ```

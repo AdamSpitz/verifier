@@ -14,32 +14,63 @@ import { route, dispatch } from "./router.js";
 import {
   writeResult, writeState, readState, listResultFiles, readResult,
 } from "./store.js";
-import type { Definition, RunState } from "./types.js";
+import type { Definition, Result, RunState } from "./types.js";
 import { promises as fs } from "node:fs";
 
 const TICK_MS = 30_000;                                   // how often we re-evaluate
 
+// Self-scheduling: each run decides when it next wants to run (Result.nextRun),
+// and the harness records that absolute time in state.nextRunAt. So due-ness is,
+// at its core, one timestamp compare — the same for cron, adaptive backoff, and
+// LLM-judgment cadence alike. `onInputChange` stays as a PUSH optimization on top:
+// we never rely on it exclusively (the timer above is the floor), it just lets a
+// supervisor react in the same tick a child changes.
+const ERROR_RETRY_MINUTES = 5;          // harness-owned retry: a blind spot must never go silent
+const MIN_OFFSET_MINUTES = 1;           // clamp self-scheduling so a buggy check can't busy-loop...
+const MAX_OFFSET_MINUTES = 60 * 24 * 30; // ...or schedule itself a month+ into silence
+
 async function isDue(def: Definition, state: RunState, now: number): Promise<boolean> {
-  switch (def.trigger.type) {
-    case "manual":
-      return false; // only run via the one-shot CLI (run.ts)
-    case "cron": {
-      if (!state.lastRunStarted) return true;
-      const elapsed = now - new Date(state.lastRunStarted).getTime();
-      return elapsed >= def.trigger.everyMinutes * 60_000;
-    }
-    case "onInputChange": {
-      // Due if any `check` input has a result newer than what we last folded in,
-      // and we're past the debounce since our own last run.
-      if (state.lastRunStarted) {
-        const since = now - new Date(state.lastRunStarted).getTime();
-        if (since < def.trigger.debounceMinutes * 60_000) return false;
-      }
-      const newest = await newestInputTimestamp(def);
-      if (!newest) return false;
-      return !state.lastInputSeen || newest > state.lastInputSeen;
-    }
+  // First run: seed everything except manual (manual waits for the one-shot CLI).
+  if (!state.lastRunStarted) return def.trigger.type !== "manual";
+
+  // Primary, universal rule: the self-scheduled time has arrived. (A future
+  // nextRunAt doesn't end the check — an onInputChange push below may still fire.)
+  if (state.nextRunAt && now >= new Date(state.nextRunAt).getTime()) return true;
+
+  // No nextRunAt at all but a timer-based trigger => due. Covers state written
+  // before self-scheduling existed (migration); self-heals on the next run.
+  if (!state.nextRunAt && def.trigger.type === "cron") return true;
+
+  // Push optimization: a `check` input changed (including a child flipping to
+  // error) since we last folded it in, past our debounce. Never the only path.
+  if (def.trigger.type === "onInputChange") {
+    const since = now - new Date(state.lastRunStarted).getTime();
+    if (since < def.trigger.debounceMinutes * 60_000) return false;
+    const newest = await newestInputTimestamp(def);
+    return !!newest && (!state.lastInputSeen || newest > state.lastInputSeen);
   }
+  return false;
+}
+
+/** Decide when a check next auto-runs. The check gets a vote (result.nextRun);
+ *  the harness has the final say in the one case the check can't be trusted: it
+ *  errored, so it never reliably told us when to retry — we retry on our own. */
+function computeNextRunAt(def: Definition, result: Result, finishedMs: number): string | undefined {
+  if (result.status === "error") {
+    return new Date(finishedMs + ERROR_RETRY_MINUTES * 60_000).toISOString();
+  }
+  const ask = result.nextRun;
+  if (ask === "manual") return undefined;
+  if (ask) {
+    const m = Math.min(MAX_OFFSET_MINUTES, Math.max(MIN_OFFSET_MINUTES, ask.inMinutes));
+    return new Date(finishedMs + m * 60_000).toISOString();
+  }
+  // No vote → fall back to the def's default trigger. cron => its interval;
+  // onInputChange/manual are timer-less (driven by input change or by hand).
+  if (def.trigger.type === "cron") {
+    return new Date(finishedMs + def.trigger.everyMinutes * 60_000).toISOString();
+  }
+  return undefined;
 }
 
 async function newestInputTimestamp(def: Definition): Promise<string | null> {
@@ -61,7 +92,11 @@ async function runOne(def: Definition): Promise<void> {
 
   await writeResult(def.id, result);
 
-  const newState: RunState = { lastRunStarted: startedIso, lastStatus: result.status };
+  const newState: RunState = {
+    lastRunStarted: startedIso,
+    lastStatus: result.status,
+    nextRunAt: computeNextRunAt(def, result, Date.now()),
+  };
   if (def.trigger.type === "onInputChange") {
     newState.lastInputSeen = (await newestInputTimestamp(def)) ?? undefined;
   }

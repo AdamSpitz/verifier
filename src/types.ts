@@ -26,6 +26,14 @@ export interface Result {
   /** Optional structured findings: anything the check wants to record or that a
    *  supervisor will read. Free-form on purpose. */
   findings?: unknown;
+  /** The run's own opinion about when it should next auto-run. The harness
+   *  computes the absolute time as runFinished + inMinutes, so a manual run
+   *  between now and then naturally pushes the deadline back to "inMinutes from
+   *  THEN". Omit to fall back to the def's `trigger` default; "manual" means
+   *  "don't auto-run me, I'll be triggered by hand or by an input change".
+   *  Ignored when status is `error` — a check that couldn't run can't be trusted
+   *  to schedule its own retry, so the harness owns that (see scheduler). */
+  nextRun?: { inMinutes: number } | "manual";
   /** Filled in by the harness, not the check. Checks may omit these. */
   checkId?: string;
   timestamp?: string;   // ISO 8601, when the harness recorded it
@@ -115,6 +123,13 @@ export interface Definition {
 export interface RunState {
   lastRunStarted?: string;  // ISO 8601
   lastStatus?: Status;
+  /** When this check is next due to auto-run, computed by the harness after each
+   *  run from the Result's `nextRun` (or the def's `trigger` as fallback). Cadence
+   *  is emergent under self-scheduling, so this is the single inspectable answer to
+   *  "when will this run next" — read it to debug "why didn't this run?".
+   *  Undefined means "no timer" (manual, or an onInputChange check with no fallback);
+   *  such checks run only on input change or by hand. */
+  nextRunAt?: string;       // ISO 8601
   /** For onInputChange checks: timestamp of the newest `check`-input result we've
    *  already folded in, so we only re-run when an input is actually newer. */
   lastInputSeen?: string;

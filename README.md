@@ -1,6 +1,8 @@
 # verifier
 
-A small harness for ongoing verification of a complex system. **It is a script, not a project.** The machinery is ~6 tiny modules you write once and freeze; all your real work is in `checks/`, which grows forever.
+A small harness for ongoing verification of a complex system. **It is a script, not a project.** The machinery is ~6 tiny modules that should stay small and stable — you'll edit them rarely, not never; all your real work is in `checks/`, which grows forever.
+
+> **Writing checks?** The full how-to guide lives in [`skills/using-verifier/SKILL.md`](skills/using-verifier/SKILL.md) — read it before adding or editing checks.
 
 ## The one idea
 
@@ -12,7 +14,7 @@ There is no separate "supervisor" type. A supervisor is just a check whose **inp
 
 ### Code
 
-    src/            the harness (write once, ~freeze)
+    src/            the harness (small and stable — edited rarely)
       types.ts        the Result/Input/Definition contract — read this first
       config.ts       resolves the per-project verification workspace
       inputs.ts       resolves a check's declared inputs; check-side readInputs()
@@ -58,6 +60,22 @@ A check prints exactly one JSON object then exits 0:
 - **error** — the *check* couldn't run. A blind spot. Queued; escalates if it persists.
 
 Exit non-zero, time out, or print garbage → the harness records `error` for you. A check cannot hide by crashing.
+
+A check may also include an optional `nextRun` telling the harness when it wants to run again (see Scheduling).
+
+## Scheduling — each run picks its own next run
+
+The model is **primarily pull** (a loop asks "what's due?"), with input-change as a push optimization on top — never relied on alone. The novel part: **a run decides its own cadence.** Alongside its status, a check may emit
+
+    "nextRun": { "inMinutes": 60 }   // run me again in an hour
+    "nextRun": "manual"              // don't auto-run me; I'll be triggered by hand
+
+The offset is **relative on purpose** — the harness records `nextRunAt = runFinished + inMinutes` in `state/<id>.json`, so a manual run between now and then naturally pushes the deadline back to "inMinutes from *then*". This makes adaptive backoff trivial (`inMinutes: healthy ? 240 : 5`) and lets an LLM check use judgment about when to look again.
+
+The `trigger` in a def is now the **seed** (first run) and the **fallback** (when a run emits no `nextRun`): `cron` falls back to its interval, `manual`/`onInputChange` are timer-less. Two guarantees the harness keeps for itself, because a check can't be trusted with them:
+
+- **An errored check can't schedule its own retry**, so the harness always retries it on a short fixed backoff. A blind spot never goes silent.
+- **A check that goes silent** (defined but never ran, or overdue past its `nextRunAt`) is invisible to the pull loop — there's no result to read. The **`meta.liveness` watchdog** (a normal check whose job is to observe freshness, not run anything) catches exactly this and pages you. It's the supervisor of last resort; the heartbeat dead-man's-switch watches *it*, one layer out.
 
 ## Inputs
 
