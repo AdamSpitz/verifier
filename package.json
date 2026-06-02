@@ -14,7 +14,7 @@
     "README.md"
   ],
   "scripts": {
-    "deploy-skill": "cp -r skills/using-verifier ~/Projects/ai-stuff/skills/coding/using-verifier",
+    "deploy-skill": "rm -rf ~/Projects/ai-stuff/skills/coding/using-verifier && cp -r skills/using-verifier ~/Projects/ai-stuff/skills/coding/using-verifier",
     "build": "tsc",
     "prepare": "npm run build",
     "install:global": "npm run build && npm install -g .",
