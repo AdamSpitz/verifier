@@ -176,11 +176,20 @@ and legible to supervisors. Example params:
     "surface": "LazyGiving project creation and funding",
     "persona": "non-crypto donor",
     "depth": "light confidence pass",
-    "model": "appropriate LLM/model name",
+    "taskKind": "big-picture-thinking",
     "expectedReport": "Markdown report with blockers, confusions, skipped areas, and evidence"
   }
 }
 ```
+
+Prefer specifying a **task-kind** over a hardcoded model string. If a
+`pi-model-router` (or equivalent) is on PATH, resolve the actual model at run
+time with `pi-model-router <taskKind>` — e.g. `big-picture-thinking` /
+`clear-communication` for adversarial review and judgment passes, the
+`*-coding` kinds for code work. Routing by kind keeps checks correct as the
+underlying model table evolves, and lets one knob retune every check at once.
+Allow an explicit-model env override for pinning when you need reproducibility.
+(See `commonality`'s `meta.llm-check-review` for a worked example.)
 
 Reading inputs inside a check is just parsing an env var — no harness import:
 
