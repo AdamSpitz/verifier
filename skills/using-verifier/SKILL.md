@@ -332,8 +332,10 @@ verifier-scheduler --workspace /path/to/workspace
 The heartbeat dead-man's-switch is intentionally outside the scheduler. Put the installed heartbeat command in real OS cron, for example:
 
 ```cron
-*/5 * * * * heartbeat-check.sh /path/to/workspace
+*/5 * * * * verifier-heartbeat /path/to/workspace
 ```
+
+There's also a verifier-summarize command to generate a markdown summary of the (static) check definitions.
 
 Workspace can also come from `VERIFIER_WORKSPACE`; individual dirs override with
 `VERIFIER_CHECKS` / `VERIFIER_RESULTS` / `VERIFIER_ARTIFACTS` /
