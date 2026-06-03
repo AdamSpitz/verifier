@@ -6,11 +6,13 @@
   "bin": {
     "verifier-run": "./dist/run.js",
     "verifier-scheduler": "./dist/scheduler.js",
-    "heartbeat-check.sh": "./heartbeat-check.sh"
+    "verifier-heartbeat": "./scripts/heartbeat-check.sh",
+    "verifier-summarize": "./scripts/summarize.mjs"
   },
   "files": [
     "dist/",
-    "heartbeat-check.sh",
+    "scripts/summarize.mjs",
+    "scripts/heartbeat-check.sh",
     "README.md"
   ],
   "scripts": {
