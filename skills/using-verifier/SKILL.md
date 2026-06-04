@@ -261,7 +261,7 @@ Some important checks are activities, not simple predicates: a cold-start newcom
 A leaf may mean any of:
 - an automated script examined the system and wrote evidence;
 - an LLM/agent performed an exploratory review and wrote a report;
-- Adam manually reviewed something and wrote/updated a report;
+- the user manually reviewed something and wrote/updated a report;
 - a cheap attestation check verified that a required report exists, is fresh, covers required sections, names skipped scope, and has no unresolved blockers.
 
 This pattern is recursive: lower-level checks produce detailed reports; supervisors read their latest Results and report artifacts, summarize them, and propagate only the important findings upward. The supervisor may be deterministic, an LLM, or a human-mediated check, but it still emits exactly one Result.
